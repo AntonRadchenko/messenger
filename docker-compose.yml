@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: messenger
+      POSTGRES_PASSWORD: messenger
+      POSTGRES_DB: messenger
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./internal/storage/schema.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U messenger"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        # ждём не просто "контейнер запустился", а "база реально готова принимать соединения" —
+        # иначе сервер может стартовать раньше базы и упасть на первом же запросе
+        condition: service_healthy
+    environment:
+      PORT: 8080
+      # обращаемся не на localhost, а по имени сервиса "postgres" —
+      # так работает внутренняя docker-сеть: контейнеры видят друг друга по имени сервиса
+      DATABASE_URL: postgres://messenger:messenger@postgres:5432/messenger?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8081:8080"
+
+volumes:
+  pgdata:
